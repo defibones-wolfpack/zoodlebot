@@ -1,3 +1,13 @@
 {
- "drops": []
+ "drops": [
+  {
+   "n": 2,
+   "root": "e7cce0824d6c77bb46607cd765bdb6d4fbaa920c9561804d5eaa44a3c91496bc",
+   "wallets": [
+    "CEsthCvqzVDbWekg8DGre4kqQqvoVcgkLMvDKbRvMWa4",
+    "pFaWQz4kKYQBL13SDC7sPkUGTt7sWLatHwHzfDBSMpS"
+   ],
+   "receipts": []
+  }
+ ]
 }
