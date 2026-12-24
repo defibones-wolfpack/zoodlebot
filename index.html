@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Zoodle Bowl</title>
+<meta name="description" content="Check for yourself whether a wallet is on a Zoodles airdrop list. No wallet connection.">
+<link rel="icon" href="logo.jpg">
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#0b0903;--orange:#f0a81c;--yolk:#fed13b;--lime:#d7dc36;--leaf:#3f8a14;--cream:#fff4d2}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--cream);font:500 17px/1.55 Nunito,system-ui,sans-serif}
+a{color:var(--yolk)}
+header,main,footer{max-width:680px;margin:0 auto;padding:0 18px}
+header{display:flex;align-items:center;gap:12px;padding-top:16px}
+header img{width:58px;height:58px;border-radius:50%;object-fit:cover;object-position:50% 25%}
+header nav{margin-left:auto;display:flex;gap:16px;font-weight:800}
+h1,h2,.btn{font-family:"Lilita One",Impact,sans-serif;font-weight:400;letter-spacing:.5px}
+h1{font-size:clamp(40px,10vw,68px);line-height:.98;margin:34px 0 10px;color:var(--ink);
+  -webkit-text-stroke:7px var(--yolk);paint-order:stroke fill;transform:rotate(-1.5deg)}
+h2{font-size:28px;color:var(--yolk);margin:46px 0 6px}
+#bowl{display:block;width:100%;max-width:520px;aspect-ratio:1;margin:8px auto}
+#status{text-align:center;font-weight:800;min-height:26px}
+select,input,.btn{font-size:17px;border-radius:40px;border:3px solid var(--yolk);padding:12px 18px}
+select,input{background:#171307;color:var(--cream);font-family:inherit}
+form{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+input{flex:1 1 280px;min-width:0}
+.btn{background:var(--orange);color:var(--ink);cursor:pointer;box-shadow:0 5px 0 #7d540a}
+.btn:active{transform:translateY(4px);box-shadow:0 1px 0 #7d540a}
+#result{border-left:8px solid var(--lime);padding:2px 0 2px 16px;margin:20px 0}
+#result.no{border-color:var(--orange)}
+#result h3{font:400 26px "Lilita One",Impact,sans-serif;margin:0 0 4px}
+code{font-size:13px;word-break:break-all;color:var(--lime)}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+footer{font-size:14px;opacity:.8;border-top:2px dashed #5a4a12;margin-top:50px;padding-top:14px;padding-bottom:40px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <img src="logo.jpg" alt="Zoodles logo">
+  <nav><a href="https://t.me/zoodlescommunity">Telegram</a><a href="https://x.com/CanadianNPC">X</a><a href="https://github.com/defibones-wolfpack/zoodlebot">Code</a></nav>
+</header>
+<main>
+  <h1>Is your noodle<br>in the bowl?</h1>
+  <p>Paste a public wallet address and see for yourself whether it's on the airdrop list. Nothing to connect, nothing to sign.</p>
+
+  <p id="pick" hidden><select id="drop" aria-label="Choose a drop"></select></p>
+  <canvas id="bowl" width="1040" height="1040" aria-label="A bowl with one noodle for each wallet on the list"></canvas>
+  <div id="status" aria-live="polite">Boiling water...</div>
+
+  <form id="form">
+    <input id="wallet" placeholder="Your public Solana wallet" autocomplete="off" spellcheck="false" maxlength="44" required>
+    <button class="btn">Find my noodle</button>
+  </form>
+  <small>Public address only. Never paste a private key or seed phrase anywhere.</small>
+
+  <section id="result" hidden></section>
+
+  <h2>Add your wallet</h2>
+  <p>Wallets are collected by ZoodleBot in our Telegram. Paste yours, copy the message, send it in the group.</p>
+  <form id="join">
+    <input id="joinw" placeholder="Your public Solana wallet" autocomplete="off" spellcheck="false" maxlength="44" required>
+    <button class="btn">Copy my message</button>
+  </form>
+  <p id="joinmsg" aria-live="polite"></p>
+  <p>Registering doesn't put you on a list by itself. You also need points (send <code>/earn</code> to see how), and your noodle appears after the next list is locked and published.</p>
+
+  <h2>How it works</h2>
+  <p>Each noodle is one wallet. Before a drop, the whole list is sorted and boiled down to a single fingerprint (a sorted Merkle tree, hashed with BLAKE3).</p>
+  <p>Change one wallet and the fingerprint changes. Compare the one below with what ZoodleBot posted in Telegram. If they match, this is the same list.</p>
+  <p>Not on it? Because the list is sorted, your two would-be neighbours show there's no gap for you to be hiding in.</p>
+  <p id="fp" hidden>Fingerprint<br><code id="root"></code></p>
+  <p id="receipts"></p>
+
+  <h2>The honest bit</h2>
+  <p>The idea of a sorted tree comes from <a href="https://github.com/zcash/pqzcash/blob/main/ragu-pcs/zoodles.md">Zoodles</a>, a research sketch for Zcash that isn't live. This page is not zero-knowledge, private or post-quantum, and it doesn't choose who gets on a list. It only lets you check what's on it.</p>
+</main>
+<footer>
+  $ZOODLES contract<br><code>7qW3eTjKcBPdFd1ppmUrKoSGZrQAVxekYmg7fShnpump</code>
+  <p>A community meme coin. Not affiliated with Zcash. High risk, and you can lose everything you put in. Admins never DM you first.</p>
+</footer>
+
+<script>
+"use strict";
+/* BLAKE3, single chunk only (our inputs are under 100 bytes) */
+const IV=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19],
+      PERM=[2,6,3,10,7,0,4,13,1,11,12,5,9,14,15,8];
+function blake3(input){
+  if(input.length>1024) throw Error("input too long");
+  let cv=IV.slice();
+  const blocks=Math.max(1,Math.ceil(input.length/64));
+  for(let b=0;b<blocks;b++){
+    const part=input.subarray(b*64,b*64+64), pad=new Uint8Array(64); pad.set(part);
+    const dv=new DataView(pad.buffer);
+    let m=Array.from({length:16},(_,i)=>dv.getUint32(i*4,true));
+    const flags=(b===0?1:0)|(b===blocks-1?2|8:0);
+    const v=[...cv,...IV.slice(0,4),0,0,part.length,flags];
+    const g=(a,b2,c,d,x,y)=>{
+      const rot=(n,r)=>((n>>>r)|(n<<(32-r)))>>>0;
+      v[a]=(v[a]+v[b2]+x)>>>0; v[d]=rot(v[d]^v[a],16); v[c]=(v[c]+v[d])>>>0; v[b2]=rot(v[b2]^v[c],12);
+      v[a]=(v[a]+v[b2]+y)>>>0; v[d]=rot(v[d]^v[a],8);  v[c]=(v[c]+v[d])>>>0; v[b2]=rot(v[b2]^v[c],7);
+    };
+    for(let r=0;r<7;r++){
+      g(0,4,8,12,m[0],m[1]); g(1,5,9,13,m[2],m[3]); g(2,6,10,14,m[4],m[5]); g(3,7,11,15,m[6],m[7]);
+      g(0,5,10,15,m[8],m[9]); g(1,6,11,12,m[10],m[11]); g(2,7,8,13,m[12],m[13]); g(3,4,9,14,m[14],m[15]);
+      m=PERM.map(i=>m[i]);
+    }
+    cv=Array.from({length:8},(_,i)=>(v[i]^v[i+8])>>>0);
+  }
+  const out=new Uint8Array(32), dv=new DataView(out.buffer);
+  cv.forEach((w,i)=>dv.setUint32(i*4,w,true));
+  return out;
+}
+
+/* Same tree as tree.py in the repo */
+const B58="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+const hex=a=>Array.from(a,x=>x.toString(16).padStart(2,"0")).join("");
+function key(w){
+  if(w.length<32||w.length>44) throw Error("bad address");
+  let n=0n;
+  for(const c of w){const i=B58.indexOf(c); if(i<0) throw Error("bad address"); n=n*58n+BigInt(i);}
+  let h=n?n.toString(16):""; if(h.length%2) h="0"+h;
+  const zeros=w.length-w.replace(/^1+/,"").length;
+  const raw="00".repeat(zeros)+h;
+  if(raw.length!==64) throw Error("bad address");
+  return "01"+raw;                       // hex strings sort the same way the bytes do
+}
+const bytes=h=>Uint8Array.from(h.match(/../g)||[],x=>parseInt(x,16));
+const H=(tag,...parts)=>{
+  const t=new TextEncoder().encode(tag), all=[t,...parts];
+  const buf=new Uint8Array(all.reduce((s,p)=>s+p.length,0));
+  let o=0; for(const p of all){buf.set(p,o); o+=p.length;}
+  return blake3(buf);
+};
+function build(wallets){
+  const byKey=new Map(wallets.map(w=>[key(w),w]));
+  const keys=["00".repeat(33),...[...byKey.keys()].sort(),"ff".repeat(33)];
+  let row=keys.slice(0,-1).map((k,i)=>H("leaf",bytes(k),bytes(keys[i+1])));
+  let size=1; while(size<row.length) size*=2;
+  while(row.length<size) row.push(H("empty"));
+  const levels=[row];
+  while(row.length>1){
+    const next=[]; for(let i=0;i<row.length;i+=2) next.push(H("node",row[i],row[i+1]));
+    levels.push(row=next);
+  }
+  return {keys,levels,byKey,root:hex(row[0])};
+}
+function prove(t,wallet){
+  const k=key(wallet), listed=t.byKey.has(k);
+  const i=listed?t.keys.indexOf(k):t.keys.findIndex((x,n)=>x<k&&k<t.keys[n+1]);
+  let j=i; const path=t.levels.slice(0,-1).map(r=>{const s=hex(r[j^1]); j>>=1; return s;});
+  return {wallet,listed,index:i,low:t.keys[i],high:t.keys[i+1],path};
+}
+
+/* The bowl */
+const $=id=>document.getElementById(id);
+const cv=$("bowl"), ctx=cv.getContext("2d");
+let drops=[], tree, current, practice=false, lit=[], litAt=0, noodles=[];
+const still=matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function seeded(k){let s=parseInt(k.slice(2,10),16)||1; return ()=>(s=(Math.imul(s,1664525)+1013904223)>>>0)/4294967296;}
+function makeNoodles(){
+  const ks=tree.keys.slice(1,-1);
+  noodles=ks.map(k=>{
+    const r=seeded(k), a=r()*6.283, d=Math.sqrt(r())*230, x=520+Math.cos(a)*d, y=520+Math.sin(a)*d;
+    const turn=r()*6.283, len=110+r()*120, bend=60+r()*90;
+    const pt=(f,side)=>[x+Math.cos(turn)*len*f-Math.sin(turn)*side, y+Math.sin(turn)*len*f+Math.cos(turn)*side];
+    return {k, p:[pt(-.8,0),pt(-.25,bend),pt(.25,-bend),pt(.8,0)], phase:r()*6.283,
+            tone:[["#2f6b0e","#8fbf1f"],["#4b8a12","#d7dc36"],["#6c7a10","#eef07a"]][Math.floor(r()*3)]};
+  });
+}
+function strand(c,n,t,outer,inner,w){
+  const wig=still?0:Math.sin(t/900+n.phase)*5, p=n.p;
+  c.beginPath(); c.moveTo(...p[0]);
+  c.bezierCurveTo(p[1][0]+wig,p[1][1]-wig,p[2][0]-wig,p[2][1]+wig,p[3][0],p[3][1]);
+  c.lineCap="round";
+  c.strokeStyle="#173304"; c.lineWidth=w+7; c.stroke();
+  c.strokeStyle=outer; c.lineWidth=w; c.stroke();
+  c.strokeStyle=inner; c.lineWidth=w*.35; c.stroke();
+}
+function disc(c,r,fill){c.beginPath(); c.arc(520,520,r,0,7); c.fillStyle=fill; c.fill();}
+function draw(t){
+  ctx.clearRect(0,0,1040,1040);
+  disc(ctx,505,"#b8750c"); disc(ctx,488,"#f0a81c"); disc(ctx,420,"#fed13b"); disc(ctx,400,"#4a3304"); disc(ctx,384,"#7a5608");
+  if(!tree) return;
+  ctx.save(); ctx.beginPath(); ctx.arc(520,520,398,0,7); ctx.clip();
+  const w=noodles.length>150?11:noodles.length>60?15:22;
+  ctx.globalAlpha=lit.length?.35:1;
+  noodles.forEach(n=>{if(!lit.includes(n.k)) strand(ctx,n,t,n.tone[0],n.tone[1],w);});
+  ctx.globalAlpha=1;
+  const lift=still?1:Math.min(1,(t-litAt)/600);
+  noodles.forEach(n=>{if(lit.includes(n.k)){ctx.shadowColor="#fff6a0"; ctx.shadowBlur=40*lift; strand(ctx,n,t,"#fff4d2","#ffffff",w+10*lift); ctx.shadowBlur=0;}});
+  ctx.restore();
+}
+function loop(t){draw(t); if(!still) requestAnimationFrame(loop);}
+
+function choose(i){
+  current=drops[i]; lit=[]; $("result").hidden=true;
+  tree=build(current.wallets); makeNoodles();
+  const n=tree.byKey.size;
+  if(practice){
+    $("status").textContent="Practice bowl with made-up wallets. No real drop is published here yet.";
+    $("fp").hidden=true;
+  }else{
+    const ok=tree.root===current.root;
+    $("status").textContent=ok?`Drop ${current.n}: ${n} ${n===1?"noodle":"noodles"}`:"Warning: this list does not match its fingerprint. Don't trust it.";
+    $("fp").hidden=false; $("root").textContent=current.root;
+  }
+  $("receipts").replaceChildren(...(current.receipts||[]).filter(u=>u.startsWith("https://solscan.io/tx/")).flatMap((u,j)=>{
+    const a=document.createElement("a"); a.href=u; a.textContent="Payment receipt "+(j+1); return [a,document.createElement("br")];}));
+  draw(performance.now());
+}
+
+function el(tag,text,cls){const e=document.createElement(tag); e.textContent=text; if(cls) e.className=cls; return e;}
+$("form").addEventListener("submit",e=>{
+  e.preventDefault();
+  const box=$("result"), w=$("wallet").value.trim(); box.hidden=false; box.className="";
+  let p;
+  try{p=prove(tree,w);}catch{box.className="no"; lit=[]; draw(performance.now());
+    box.replaceChildren(el("h3","That's not a Solana address"),el("p","Check you copied the whole public address.")); return;}
+  lit=p.listed?[p.low===key(w)?p.low:p.high]:[p.low,p.high]; litAt=performance.now(); draw(litAt);
+  box.className=p.listed?"":"no";
+  if(p.listed){
+    box.replaceChildren(el("h3",practice?"Found it (practice)":"You're in the bowl"),
+      el("p",practice?"This is only a practice list.":`This wallet is on the Drop ${current.n} list. Your noodle is the glowing one.`));
+  }else{
+    const names=[p.low,p.high].map(k=>tree.byKey.get(k)).filter(Boolean);
+    box.replaceChildren(el("h3","Not in this bowl"),el("p","Your address would sort right here, and there's nothing between these:"),
+      ...names.map(x=>el("code",x.slice(0,6)+"..."+x.slice(-6)+"  ")),el("p","Join the next one in Telegram."));
+  }
+  if(practice) return;
+  const row=el("div","","row");
+  const dl=el("button","Download proof","btn"); dl.type="button";
+  dl.onclick=()=>save(new Blob([JSON.stringify(p,null,1)],{type:"application/json"}),"proof.json");
+  row.append(dl);
+  if(p.listed){
+    const pic=el("button","Save my bowl picture","btn"); pic.type="button"; pic.onclick=picture; row.append(pic);
+    const x=el("a","Post it on X");
+    x.href="https://twitter.com/intent/tweet?text="+encodeURIComponent(`My noodle is in the bowl. Drop ${current.n}, and I checked it myself. $ZOODLES\n\n${location.href.split(/[?#]/)[0]}`);
+    x.target="_blank"; x.rel="noopener"; row.append(x);
+  }
+  box.append(row);
+});
+function save(blob,name){const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
+function picture(){
+  const c=document.createElement("canvas"); c.width=1200; c.height=675; const g=c.getContext("2d");
+  draw(litAt+600);
+  g.fillStyle="#0b0903"; g.fillRect(0,0,1200,675); g.drawImage(cv,560,20,635,635);
+  g.fillStyle="#fed13b"; g.font='84px "Lilita One",Impact,sans-serif';
+  g.fillText("My noodle",50,240); g.fillText("is in the",50,335); g.fillText("bowl.",50,430);
+  g.fillStyle="#fff4d2"; g.font='800 30px Nunito,sans-serif'; g.fillText(`Zoodles Drop ${current.n}`,54,500);
+  c.toBlob(b=>save(b,"my-zoodle.png"));
+}
+
+$("join").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const w=$("joinw").value.trim(), out=$("joinmsg");
+  try{key(w);}catch{out.textContent="That's not a Solana address. Check you copied the whole public address."; return;}
+  const cmd="/register "+w;
+  let copied=true; try{await navigator.clipboard.writeText(cmd);}catch{copied=false;}
+  const a=el("a","Open the Telegram group"); a.href="https://t.me/zoodlescommunity"; a.target="_blank"; a.rel="noopener";
+  out.replaceChildren(el("span",copied?"Copied. Paste this in the group:":"Copy this and send it in the group:"),
+    document.createElement("br"),el("code",cmd),document.createElement("br"),a);
+});
+$("drop").addEventListener("change",e=>choose(+e.target.value));
+function fake(i){let s=i*7919+17,w=""; while(w.length<44){s=(Math.imul(s,1103515245)+12345)>>>0; w+=B58[(s>>>16)%58];}
+  try{key(w); return w;}catch{return fake(i+1000);}}
+(async()=>{
+  try{
+    const data=await (await fetch("drops.json",{cache:"no-store"})).json();
+    drops=(data.drops||[]).filter(d=>d.wallets&&d.wallets.length);
+  }catch{drops=[];}
+  if(!drops.length){practice=true; drops=[{n:0,wallets:Array.from({length:40},(_,i)=>fake(i)),receipts:[]}];}
+  else drops.reverse();
+  if(!practice&&drops.length>1){
+    drops.forEach((d,i)=>$("drop").add(new Option("Drop "+d.n,i))); $("pick").hidden=false;
+  }
+  try{choose(0);}catch{tree=null; $("status").textContent="The list file is broken. Tell us in Telegram.";}
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
