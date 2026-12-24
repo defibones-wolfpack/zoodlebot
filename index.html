@@ -158,7 +158,7 @@ function prove(t,wallet){
 
 /* Holder check: asks public Solana servers what this wallet holds of our coin. Read only. */
 const MINT="7qW3eTjKcBPdFd1ppmUrKoSGZrQAVxekYmg7fShnpump",
-      RPCS=["https://solana-rpc.publicnode.com","https://api.mainnet-beta.solana.com"],
+       RPCS=["https://mainnet.helius-rpc.com/?api-key=47995142-ac14-4582-8b5e-1bbd5e88117a","https://solana-rpc.publicnode.com","https://api.mainnet-beta.solana.com"],
       GREEN="#2bff4e", YELLOW="#ffee00", CREAM="#fff4d2";
 async function holding(wallet){
   for(const url of RPCS){
